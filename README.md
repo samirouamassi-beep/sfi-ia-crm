@@ -69,3 +69,8 @@ Voir [`DEPLOIEMENT.md`](./DEPLOIEMENT.md) pour la mise en ligne sur Neon + Verce
 Le dossier [`gestion-projet/`](./gestion-projet/README.md) contient une application autonome de
 gestion de projets et de portefeuille (V0 de démonstration client, type Genius Project), avec
 son propre `package.json`, sa base et son déploiement Vercel (Root Directory `gestion-projet`).
+
+## Autre application du dépôt : ERP PME
+
+Le dossier [`erp/`](./erp/README.md) contient un ERP multi-sociétés (Maroc et France), autonome lui
+aussi : ventes et facturation pour commencer. Root Directory Vercel : `erp`.
