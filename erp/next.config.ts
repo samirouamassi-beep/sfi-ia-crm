@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Le dépôt contient plusieurs applications, chacune avec son package-lock.json.
-  turbopack: { root: __dirname },
-  outputFileTracingRoot: __dirname,
+  // Ne pas fixer turbopack.root ni outputFileTracingRoot sur ce dossier pour faire taire
+  // l'avertissement « multiple lockfiles » : Vercel part de la racine du dépôt.
   // pdfkit lit ses polices standard (.afm) sur le disque : à charger tel quel, hors bundle.
   serverExternalPackages: ["pdfkit"],
   async headers() {
