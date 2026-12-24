@@ -68,9 +68,20 @@ model Utilisateur {
   motDePasseHash String
   createdAt      DateTime @default(now())
 
-  adhesions  Adhesion[]
-  sessions   Session[]
-  evenements Evenement[]
+  adhesions         Adhesion[]
+  sessions          Session[]
+  evenements        Evenement[]
+  reinitialisations Reinitialisation[]
+}
+
+/// Lien « mot de passe oublié » : valable une heure, utilisable une fois.
+model Reinitialisation {
+  jetonHash     String      @id
+  utilisateurId String
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  expireLe      DateTime
+
+  @@index([utilisateurId])
 }
 
 /// Appartenance d'un utilisateur à une société, avec son rôle dans celle-ci.

@@ -7,6 +7,7 @@ import { Badge, boutonDanger, boutonPrincipal, boutonSecondaire, Carte, Champ, d
 import { calculerTotaux, centimes, enDecimal } from "@/lib/calculs";
 import { contexte } from "@/lib/contexte";
 import { formatDate, iso } from "@/lib/dates";
+import { emailConfigure } from "@/lib/email";
 import { permissionDocument } from "@/lib/droits";
 import { formatMontant, formatQuantite, formatTaux } from "@/lib/format";
 import { MODES_REGLEMENT, PAYS_SOCIETE, TYPES_DOCUMENT, type Pays, type TypeDocument } from "@/lib/listes";
@@ -68,6 +69,7 @@ export default async function Page({ params }: PageProps<"/documents/[id]">) {
         sousTitre={doc.objet}
         actions={<>
           <a href={`/documents/${id}/pdf`} target="_blank" className={boutonSecondaire}>{brouillon ? "Aperçu PDF" : "PDF"}</a>
+          {ecrire && !brouillon && emailConfigure() && <Link href={`/documents/${id}/envoyer`} className={boutonSecondaire}>Envoyer par email</Link>}
           {ecrire && brouillon && <>
             <Link href={`/documents/${id}/modifier`} className={boutonSecondaire}>Modifier</Link>
             <BoutonAction action={actions.supprimer.bind(null, id)} className={boutonDanger} confirmation="Supprimer ce brouillon ?">Supprimer</BoutonAction>

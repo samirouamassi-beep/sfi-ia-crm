@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { enregistrerSociete } from "@/app/actions/compte";
-import { Formulaire } from "@/components/formulaire";
+import { enregistrerSociete, testerEmail } from "@/app/actions/compte";
+import { BoutonAction, Formulaire } from "@/components/formulaire";
 import { boutonSecondaire, Carte, Champ, EnTete, inputClass } from "@/components/ui";
 import { exiger } from "@/lib/contexte";
+import { emailConfigure } from "@/lib/email";
 import { PAYS_SOCIETE, type Pays } from "@/lib/listes";
 
 export const metadata = { title: "Société" };
@@ -48,6 +49,14 @@ export default async function Page({ searchParams }: PageProps<"/parametres">) {
           </div>
         </Carte>
       </Formulaire>
+      <Carte titre="Envoi d'emails" className="mt-6">
+        {emailConfigure() ? (
+          <>
+            <p className="mb-3 text-sm text-slate-600">L&apos;envoi est configuré. Les réponses des clients arrivent à l&apos;email de la société ou, à défaut, au vôtre.</p>
+            <BoutonAction action={testerEmail} className={boutonSecondaire}>M&apos;envoyer un email de test</BoutonAction>
+          </>
+        ) : <p className="text-sm text-slate-600">L&apos;envoi n&apos;est pas encore configuré sur ce site : les invitations se transmettent par lien et les relances depuis votre messagerie.</p>}
+      </Carte>
     </>
   );
 }

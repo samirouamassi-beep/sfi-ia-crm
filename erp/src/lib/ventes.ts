@@ -486,12 +486,16 @@ export async function annulerReglement(ctx: Ctx, reglementId: string) {
   });
 }
 
+export function verifierRelance(ctx: Ctx, f: { type: string; statut: string; solde: { toString(): string }; dateEcheance: Date | null }) {
+  verifierDroit(ctx, "factures");
+  if (f.type !== "FACTURE" || f.statut !== "Validée" || centimes(f.solde) <= 0 || !f.dateEcheance || ecartJours(ctx.aujourdhui, f.dateEcheance) <= 0)
+    throw new ErreurMetier("Seule une facture échue et non soldée peut être relancée.");
+}
 export async function enregistrerRelance(ctx: Ctx, factureId: string) {
   verifierDroit(ctx, "factures");
   return basePour(ctx.societeId).$transaction(async (tx) => {
     const f = await verrouiller(tx, ctx, factureId);
-    if (f.type !== "FACTURE" || f.statut !== "Validée" || centimes(f.solde) <= 0 || !f.dateEcheance || ecartJours(ctx.aujourdhui, f.dateEcheance) <= 0)
-      throw new ErreurMetier("Seule une facture échue et non soldée peut être relancée.");
+    verifierRelance(ctx, f);
     const niveau = Math.min(3, (await tx.relance.count({ where: { factureId } })) + 1);
     await tx.relance.create({ data: { societeId: ctx.societeId, factureId, niveau, date: ctx.aujourdhui } });
     await journaliser(tx, ctx, `Relance de niveau ${niveau}`, factureId);

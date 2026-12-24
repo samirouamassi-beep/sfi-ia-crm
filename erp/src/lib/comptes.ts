@@ -62,7 +62,7 @@ export async function connecter(saisieEmail: string, saisieMdp: string): Promise
   const ok = await verifier(saisieMdp.slice(0, 200), u?.motDePasseHash ?? HASH_LEURRE);
   if (!u || !ok) throw new ErreurMetier("Email ou mot de passe incorrect.");
   if (!u.adhesions.length) throw new ErreurMetier("Votre compte n'est rattaché à aucune société.");
-  await prisma.tentativeConnexion.deleteMany({ where: { OR: [{ email: adresse }, { le: { lt: depuis } }] } });
+  await prisma.tentativeConnexion.deleteMany({ where: { OR: [{ email: adresse }, { le: { lt: new Date(Date.now() - 3600_000) } }] } });
   return ouvrirSession(u.id, u.adhesions[0].societeId);
 }
 
@@ -201,5 +201,42 @@ export async function modifierMembre(ctx: CtxEquipe, adhesionId: string, nouveau
     await tx.evenement.create({
       data: { societeId: ctx.societeId, utilisateurId: ctx.utilisateurId, action: r ? `${a.utilisateur.email} : rôle ${r}` : `${a.utilisateur.email} retiré de la société` },
     });
+  });
+}
+
+// --- Mot de passe oublié ---------------------------------------------------------------------
+
+/**
+ * Renvoie le jeton à envoyer par email, ou null (compte inconnu, trop de demandes). L'appelant
+ * affiche le même message dans tous les cas, pour ne pas révéler quels emails ont un compte.
+ */
+export async function demanderReinitialisation(saisieEmail: string): Promise<{ jeton: string; email: string } | null> {
+  const adresse = saisieEmail.trim().toLowerCase().slice(0, 200);
+  const u = await prisma.utilisateur.findUnique({ where: { email: adresse }, select: { id: true } });
+  if (!u) return null;
+  const cle = `reinitialisation:${adresse}`;
+  if ((await prisma.tentativeConnexion.count({ where: { email: cle, le: { gt: new Date(Date.now() - 3600_000) } } })) >= 3) return null;
+  const jeton = nouveauJeton();
+  await prisma.$transaction([
+    prisma.tentativeConnexion.create({ data: { email: cle } }),
+    prisma.reinitialisation.deleteMany({ where: { expireLe: { lt: new Date() } } }),
+    prisma.reinitialisation.create({ data: { jetonHash: empreinte(jeton), utilisateurId: u.id, expireLe: new Date(Date.now() + 3600_000) } }),
+  ]);
+  return { jeton, email: adresse };
+}
+export async function reinitialisationValide(jeton: string) {
+  return !!(await prisma.reinitialisation.findFirst({ where: { jetonHash: empreinte(jeton), expireLe: { gt: new Date() } } }));
+}
+/** Change le mot de passe et ferme toutes les sessions ouvertes, y compris celles d'un intrus. */
+export async function reinitialiser(jeton: string, nouveau: string) {
+  const motDePasseHash = await hacher(lire(motDePasse, nouveau));
+  await prisma.$transaction(async (tx) => {
+    const where = { jetonHash: empreinte(jeton), expireLe: { gt: new Date() } };
+    const r = await tx.reinitialisation.findFirst({ where });
+    if (!r || !(await tx.reinitialisation.deleteMany({ where })).count) throw new ErreurMetier("Ce lien n'est plus valable. Faites une nouvelle demande.");
+    const u = await tx.utilisateur.update({ where: { id: r.utilisateurId }, data: { motDePasseHash } });
+    await tx.session.deleteMany({ where: { utilisateurId: u.id } });
+    await tx.reinitialisation.deleteMany({ where: { utilisateurId: u.id } });
+    await tx.tentativeConnexion.deleteMany({ where: { email: u.email } });
   });
 }

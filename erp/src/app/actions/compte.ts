@@ -1,6 +1,6 @@
 "use server";
 
-import { headers } from "next/headers";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -8,7 +8,9 @@ import * as comptes from "@/lib/comptes";
 import { contexte, essayer, jetonSession, poserSession, type Etat } from "@/lib/contexte";
 import { ErreurMetier, verifierDroit } from "@/lib/droits";
 import { iceValide, nettoyer, siretValide, tvaIntraValide } from "@/lib/identifiants";
+import { emailConfigure, envoyerEmail, urlApplication } from "@/lib/email";
 import { inscriptionOuverte } from "@/lib/inscription";
+import { MARQUE } from "@/lib/marque";
 
 const champ = (f: FormData, n: string) => String(f.get(n) ?? "");
 
@@ -57,10 +59,15 @@ export async function inviter(_: Etat, f: FormData): Promise<Etat> {
   const r = await essayer(() => comptes.inviter(ctx, Object.fromEntries(f)));
   if (r.erreur !== undefined) return r;
   revalidatePath("/parametres/equipe");
-  const h = await headers();
-  const hote = h.get("x-forwarded-host") ?? h.get("host");
-  const protocole = h.get("x-forwarded-proto") ?? "http";
-  return { ok: `Invitation créée pour ${champ(f, "email")}.`, lien: `${protocole}://${hote}/invitation/${r.valeur}` };
+  const destinataire = champ(f, "email").trim();
+  const lien = urlApplication(`/invitation/${r.valeur}`);
+  if (!emailConfigure()) return { ok: `Invitation créée pour ${destinataire}.`, lien };
+  const envoi = await essayer(() => envoyerEmail({
+    a: destinataire, nom: ctx.societe.nom, repondreA: ctx.utilisateur.email, sujet: `Invitation à rejoindre ${ctx.societe.nom}`,
+    texte: `Bonjour,\n\n${ctx.utilisateur.nom} vous invite à rejoindre ${ctx.societe.nom} sur ${MARQUE.nom}.\n\nPour accepter, ouvrez ce lien (valable 7 jours) :\n${lien}\n\nSi vous n'attendiez pas cette invitation, ignorez cet email.`,
+  }));
+  if (envoi.erreur !== undefined) return { erreur: `Invitation créée, mais non envoyée. ${envoi.erreur}`, lien };
+  return { ok: `Invitation envoyée à ${destinataire}.`, lien };
 }
 export async function annulerInvitation(id: string, _: Etat): Promise<Etat> {
   void _;
@@ -112,4 +119,33 @@ export async function enregistrerSociete(_: Etat, f: FormData): Promise<Etat> {
   if (r.erreur !== undefined) return r;
   revalidatePath("/", "layout");
   return { ok: "Réglages enregistrés." };
+}
+
+export async function motDePasseOublie(_: Etat, f: FormData): Promise<Etat> {
+  if (!emailConfigure()) return { erreur: "L'envoi d'emails n'est pas configuré. Contactez l'administrateur du site." };
+  const adresse = champ(f, "email");
+  // Après la réponse : sa durée ne trahit pas l'existence du compte.
+  after(async () => {
+    const d = await comptes.demanderReinitialisation(adresse);
+    if (!d) return;
+    await essayer(() => envoyerEmail({
+      a: d.email, sujet: `Réinitialiser votre mot de passe ${MARQUE.nom}`,
+      texte: `Bonjour,\n\nPour choisir un nouveau mot de passe, ouvrez ce lien (valable une heure, une seule fois) :\n${urlApplication(`/reinitialisation/${d.jeton}`)}\n\nSi vous n'avez rien demandé, ignorez cet email : votre mot de passe ne change pas.`,
+    }));
+  });
+  return { ok: "Si un compte existe avec cette adresse, un email vient de lui être envoyé. Pensez à vérifier les courriers indésirables." };
+}
+export async function reinitialiser(jeton: string, _: Etat, f: FormData): Promise<Etat> {
+  const r = await essayer(() => comptes.reinitialiser(jeton, champ(f, "motDePasse")));
+  if (r.erreur !== undefined) return r;
+  await poserSession("");
+  redirect("/connexion?motdepasse=change");
+}
+export async function testerEmail(): Promise<Etat> {
+  const ctx = await contexte();
+  const r = await essayer(async () => {
+    verifierDroit(ctx, "parametres");
+    await envoyerEmail({ a: ctx.utilisateur.email, sujet: `Test d'envoi ${MARQUE.nom}`, texte: "L'envoi d'emails fonctionne." });
+  });
+  return r.erreur !== undefined ? r : { ok: `Email de test envoyé à ${ctx.utilisateur.email}.` };
 }

@@ -17,7 +17,7 @@ function LienACopier({ lien }: { lien: string }) {
   const [copie, setCopie] = useState(false);
   return (
     <div className="mt-2 text-sm">
-      <p className="text-slate-600">Transmettez ce lien à la personne invitée. Il est valable 7 jours et ne sera plus affiché.</p>
+      <p className="text-slate-600">Lien d&apos;invitation, à transmettre vous-même si l&apos;email n&apos;arrive pas. Il est valable 7 jours et ne sera plus affiché.</p>
       <div className="mt-1 flex gap-2">
         <input readOnly value={lien} aria-label="Lien d'invitation" onFocus={(e) => e.target.select()} className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs" />
         <button type="button" className="whitespace-nowrap text-sm font-medium text-teal-800" onClick={async () => { await navigator.clipboard.writeText(lien); setCopie(true); }}>
