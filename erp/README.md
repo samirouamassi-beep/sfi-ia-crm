@@ -10,6 +10,7 @@ base, son déploiement), dans le même dépôt que le CRM et Pilotis. Nom affich
 - **Clients et articles**, avec contrôle de forme des ICE, SIREN, SIRET et n° de TVA.
 - **Devis → commande → facture → avoir** : acomptes en %, facture de solde qui les déduit, PDF.
 - **Règlements** partiels ou totaux, remboursement après avoir, **relances** par ancienneté.
+- **Emails** : mot de passe oublié, invitations, envoi des documents en PDF, relances.
 - **Tableau de bord** et **exports CSV** (journal des ventes, encaissements).
 
 | | Maroc | France |
@@ -28,8 +29,7 @@ avant toute facture réelle.
   produit ici n'en tient pas lieu.
 - Export FEC, comptabilité, déclarations de TVA, droit de timbre sur les espèces (Maroc).
 - Achats, stocks, RH, trésorerie, reprise du CRM et de Pilotis.
-- Une seule devise par société. Pas d'envoi d'email : relances via la messagerie, invitations par
-  lien à transmettre. Pas de réinitialisation de mot de passe.
+- Une seule devise par société. Un seul compte d'envoi d'emails pour tout le site.
 - PDF en caractères latins uniquement : un nom en arabe s'y affiche « ? ».
 
 ## Règles à connaître avant de modifier le code
@@ -56,6 +56,17 @@ npm run dev
 ```
 
 Le seed affiche l'email et un mot de passe aléatoire (`DEMO_MOT_DE_PASSE` pour le choisir).
+
+## Emails
+
+Sans réglage, l'ERP fonctionne : les invitations se transmettent par lien, les relances depuis la
+messagerie, et le mot de passe oublié est indisponible. Pour activer l'envoi, renseigner `SMTP_HOTE`,
+`SMTP_PORT`, `SMTP_UTILISATEUR` et `SMTP_MOT_DE_PASSE` (voir `.env.example`), redéployer, puis
+**Société → M'envoyer un email de test**.
+
+Gmail convient pour les essais (il limite le nombre d'envois par jour). Pour de vrais clients, passer
+à un service d'envoi avec son propre domaine : seules ces variables et `EMAIL_EXPEDITEUR` changent.
+L'ERP limite chaque société à 100 documents envoyés par 24 h (`src/lib/envois.ts`).
 
 ## Tests
 

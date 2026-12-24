@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { contexte, essayer, type Etat } from "@/lib/contexte";
 import { TYPES_DOCUMENT, type TypeDocument } from "@/lib/listes";
+import { envoyerDocument } from "@/lib/envois";
 import * as ventes from "@/lib/ventes";
 
 async function executer(f: (ctx: Awaited<ReturnType<typeof contexte>>) => Promise<unknown>, ok?: string): Promise<Etat> {
@@ -66,4 +67,10 @@ export async function annulerReglement(id: string): Promise<Etat> {
 }
 export async function relancer(id: string): Promise<Etat> {
   return executer((ctx) => ventes.enregistrerRelance(ctx, id), "Relance enregistrée.");
+}
+export async function envoyer(id: string, relance: boolean, _: Etat, f: FormData): Promise<Etat> {
+  return ouvrir(async (ctx) => {
+    await envoyerDocument({ ...ctx, email: ctx.utilisateur.email }, id, Object.fromEntries(f), relance === true);
+    return id;
+  });
 }

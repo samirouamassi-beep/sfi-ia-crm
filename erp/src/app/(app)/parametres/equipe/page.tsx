@@ -40,7 +40,7 @@ export default async function Page() {
         </Carte>
         <div className="space-y-4">
           <Carte titre="Inviter une personne">
-            <Formulaire action={inviter} bouton="Créer le lien d'invitation">
+            <Formulaire action={inviter} bouton="Inviter">
               <Champ label="Email"><input name="email" type="email" required className={inputClass} /></Champ>
               <Champ label="Rôle">{choix("Commercial")}</Champ>
             </Formulaire>

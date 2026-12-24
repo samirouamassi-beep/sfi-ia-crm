@@ -2,6 +2,7 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import type { Ctx } from "../../src/lib/ventes";
+import { fauxSmtp } from "../faux-smtp";
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/erp_test";
 if (!/test/.test(new URL(process.env.DATABASE_URL).pathname)) throw new Error("La base de test doit contenir « test » dans son nom.");
@@ -171,4 +172,55 @@ test("connexion : blocage après 10 échecs", async () => {
   await C.connecter("MA@test.ma", "motdepasse-test");
   for (let i = 0; i < 10; i++) await assert.rejects(C.connecter("ma@test.ma", "faux"), /incorrect/);
   await assert.rejects(C.connecter("ma@test.ma", "motdepasse-test"), /Trop de tentatives/);
+});
+
+test("mot de passe oublié : usage unique, limite, sessions fermées", async () => {
+  assert.equal(await C.demanderReinitialisation("inconnu@test.fr"), null);
+  const session = await C.connecter("fr@test.fr", "motdepasse-test");
+  const [a, b] = [(await C.demanderReinitialisation("FR@test.fr"))!, (await C.demanderReinitialisation("fr@test.fr"))!];
+  assert.ok(await C.demanderReinitialisation("fr@test.fr"));
+  assert.equal(await C.demanderReinitialisation("fr@test.fr"), null); // 3 demandes par heure
+  await assert.rejects(C.reinitialiser(a.jeton, "court"), /10 caractères/);
+  const r = await Promise.allSettled([C.reinitialiser(a.jeton, "nouveau-mdp-1"), C.reinitialiser(a.jeton, "nouveau-mdp-2")]);
+  assert.equal(r.filter((x) => x.status === "fulfilled").length, 1);
+  await assert.rejects(C.reinitialiser(b.jeton, "nouveau-mdp-3"), /plus valable/); // les autres liens tombent aussi
+  assert.equal(await C.lireSession(session), null);
+  await assert.rejects(C.connecter("fr@test.fr", "motdepasse-test"), /incorrect/);
+  const d = (await C.demanderReinitialisation("ma@test.ma"))!;
+  await D.prisma.reinitialisation.updateMany({ data: { expireLe: new Date(0) } });
+  await assert.rejects(C.reinitialiser(d.jeton, "nouveau-mdp-4"), /plus valable/);
+});
+
+test("envoi d'un document et relance par email", async () => {
+  const { envoyerDocument, PLAFOND_QUOTIDIEN } = await import("../../src/lib/envois");
+  const smtp = await fauxSmtp(2599);
+  try {
+    const id = await facture(ma, clientMa);
+    const ctx = { ...ma, email: "ma@test.ma" };
+    const mail = { a: "client@test.ma", sujet: "Facture é", message: "Bonjour" };
+    await assert.rejects(envoyerDocument(ctx, id, mail, false), /pas configuré/);
+    Object.assign(process.env, { SMTP_HOTE: "127.0.0.1", SMTP_PORT: "2599", SMTP_UTILISATEUR: "envoi@test.ma", SMTP_MOT_DE_PASSE: "faux" });
+    await assert.rejects(envoyerDocument(ctx, id, mail, false), /refuse les identifiants/);
+    process.env.SMTP_MOT_DE_PASSE = "secret";
+    await envoyerDocument(ctx, id, mail, false);
+    assert.equal(smtp.messages.length, 1);
+    assert.equal(smtp.messages[0].a, "client@test.ma");
+    assert.match(smtp.messages[0].brut, /filename=FA-2026-\d+\.pdf/);
+    assert.match(smtp.messages[0].brut, /^Reply-To: .*ma@test\.ma/m);
+
+    await assert.rejects(envoyerDocument(ctx, id, { ...mail, a: "a@b.fr, c@d.fr" }, false), /invalide/);
+    await assert.rejects(envoyerDocument({ ...ctx, role: "Commercial" }, id, mail, false), /rôle/);
+    await assert.rejects(envoyerDocument({ ...fr, email: "x@y.fr" }, id, mail, false), /introuvable/);
+    await assert.rejects(envoyerDocument(ctx, id, mail, true), /échue/); // pas encore échue
+    await assert.rejects(envoyerDocument(ctx, await V.enregistrerBrouillon(ma, "FACTURE", saisie(clientMa)), mail, false), /Validez/);
+    assert.equal(smtp.messages.length, 1);
+
+    await envoyerDocument({ ...ctx, aujourdhui: new Date("2026-09-01T00:00:00Z") }, id, mail, true);
+    const base = D.basePour(ma.societeId);
+    assert.equal(await base.relance.count({ where: { factureId: id } }), 1);
+    await base.evenement.createMany({ data: Array.from({ length: PLAFOND_QUOTIDIEN }, () => ({ societeId: ma.societeId, action: "Email envoyé (test)" })) });
+    await assert.rejects(envoyerDocument(ctx, id, mail, false), /Limite/);
+  } finally {
+    smtp.fermer();
+  }
 });

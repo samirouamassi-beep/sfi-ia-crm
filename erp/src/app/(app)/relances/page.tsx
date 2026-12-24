@@ -4,19 +4,14 @@ import { BoutonAction } from "@/components/formulaire";
 import { boutonSecondaire, Carte, droite, EnTete, Kpi, lienClass, tdClass, thClass, Vide } from "@/components/ui";
 import { centimes } from "@/lib/calculs";
 import { contexte } from "@/lib/contexte";
+import { courrierRelance } from "@/lib/courriers";
+import { emailConfigure } from "@/lib/email";
 import { ecartJours, formatDate } from "@/lib/dates";
 import { formatMontant } from "@/lib/format";
 
 export const metadata = { title: "Relances" };
 
 const TRANCHES = [["1 à 30 jours", 1, 30], ["31 à 60 jours", 31, 60], ["61 à 90 jours", 61, 90], ["Plus de 90 jours", 91, Infinity]] as const;
-const OBJETS = ["Rappel de paiement", "Deuxième relance", "Dernière relance avant mise en demeure"];
-const TEXTES = [
-  "Sauf erreur de notre part, la facture ci-dessous reste impayée. Il s'agit peut-être d'un oubli : merci de procéder à son règlement.",
-  "Malgré notre précédent rappel, la facture ci-dessous reste impayée. Merci de la régler sous 8 jours.",
-  "Malgré nos relances, la facture ci-dessous reste impayée. Sans règlement sous 8 jours, nous engagerons une mise en demeure.",
-];
-
 export default async function Page() {
   const ctx = await contexte();
   const factures = await ctx.base.document.findMany({
@@ -26,10 +21,10 @@ export default async function Page() {
   });
   const m = (c: number) => formatMontant(c, ctx.societe.devise);
   const lignes = factures.map((f) => ({ f, retard: ecartJours(ctx.aujourdhui, f.dateEcheance!), solde: centimes(f.solde) }));
-  const email = (l: (typeof lignes)[number]) => {
-    const n = Math.min(2, l.f.relances.length);
-    const corps = `Bonjour,\n\n${TEXTES[n]}\n\nFacture ${l.f.numero} du ${formatDate(l.f.dateEmission)}\nÉchéance : ${formatDate(l.f.dateEcheance)}\nReste dû : ${m(l.solde)}\n\nCordialement,\n${ctx.utilisateur.nom}\n${ctx.societe.nom}`;
-    return `mailto:${encodeURIComponent(l.f.client.email ?? "")}?subject=${encodeURIComponent(`${OBJETS[n]} : facture ${l.f.numero}`)}&body=${encodeURIComponent(corps)}`;
+  const envoi = emailConfigure();
+  const messagerie = (l: (typeof lignes)[number]) => {
+    const c = courrierRelance({ ...l.f, dejaRelancee: l.f.relances.length, resteDu: m(l.solde) }, { utilisateur: ctx.utilisateur.nom, societe: ctx.societe.nom });
+    return `mailto:${encodeURIComponent(l.f.client.email ?? "")}?subject=${encodeURIComponent(c.sujet)}&body=${encodeURIComponent(c.message)}`;
   };
   return (
     <>
@@ -54,7 +49,9 @@ export default async function Page() {
                     <td className={`${tdClass} ${droite}`}>{m(l.solde)}</td>
                     <td className={tdClass}>{l.f.relances[0] ? `Niveau ${l.f.relances[0].niveau}, ${formatDate(l.f.relances[0].date)}` : "Aucune"}</td>
                     {ctx.peut("factures") && <td className={tdClass}><div className="flex flex-wrap items-center gap-3">
-                      <a href={email(l)} className={`${lienClass} whitespace-nowrap`}>Préparer l&apos;email</a>
+                      {envoi
+                        ? <Link href={`/documents/${l.f.id}/envoyer?relance=1`} className={`${lienClass} whitespace-nowrap`}>Relancer par email</Link>
+                        : <a href={messagerie(l)} className={`${lienClass} whitespace-nowrap`}>Préparer l&apos;email</a>}
                       <BoutonAction action={relancer.bind(null, l.f.id)} className={`${boutonSecondaire} px-2.5! py-1! whitespace-nowrap`}>Noter la relance</BoutonAction>
                     </div></td>}
                   </tr>
@@ -63,7 +60,9 @@ export default async function Page() {
             </table>
           </div>
         )}
-        <p className="mt-3 text-xs text-slate-500">« Préparer l&apos;email » ouvre votre messagerie avec un texte adapté au niveau de relance. Après l&apos;envoi, notez la relance pour en garder la trace.</p>
+        <p className="mt-3 text-xs text-slate-500">{envoi
+          ? "« Relancer par email » propose un texte adapté au niveau de relance et note la relance. « Noter la relance » sert aux relances par téléphone ou courrier."
+          : "« Préparer l'email » ouvre votre messagerie avec un texte adapté au niveau de relance. Après l'envoi, notez la relance pour en garder la trace."}</p>
       </Carte>
     </>
   );
