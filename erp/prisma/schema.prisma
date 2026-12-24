@@ -1,0 +1,291 @@
+// ERP PME : multi-sociétés, Maroc et France.
+//
+// Cloisonnement : toute table métier porte societeId, et les relations entre tables métier
+// passent par des clés étrangères composites (societeId, id). La base refuse donc elle-même
+// qu'une facture d'une société pointe vers le client d'une autre.
+// Les statuts et types sont des String listés dans src/lib/listes.ts.
+// Une fois validés, factures et avoirs sont figés par des triggers (voir la migration init).
+
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+model Societe {
+  id                 String   @id @default(cuid())
+  nom                String
+  formeJuridique     String?
+  pays               String // MA / FR : détermine TVA, identifiants, mentions
+  devise             String // MAD / EUR
+  capital            String?
+  adresse            String?
+  codePostal         String?
+  ville              String?
+  telephone          String?
+  email              String?
+  siteWeb            String?
+  // Maroc
+  ice                String?
+  identifiantFiscal  String?
+  registreCommerce   String? // RC (Maroc) ou RCS (France)
+  taxeProfessionnelle String?
+  cnss               String?
+  // France
+  siret              String?
+  tvaIntra           String?
+  regimeTva          String   @default("Normal") // Normal / Franchise
+  mentionExoneration String?
+  tvaSurDebits       Boolean  @default(false)
+  delaiPaiement      Int      @default(30)
+  tauxPenalites      Decimal? @db.Decimal(5, 2)
+  banque             String?
+  iban               String? // IBAN (France) ou RIB (Maroc)
+  bic                String?
+  piedDePage         String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  adhesions   Adhesion[]
+  sessions    Session[]
+  invitations Invitation[]
+  clients     Client[]
+  articles    Article[]
+  documents   Document[]
+  reglements  Reglement[]
+  relances    Relance[]
+  compteurs   Compteur[]
+  evenements  Evenement[]
+}
+
+model Utilisateur {
+  id             String   @id @default(cuid())
+  email          String   @unique // toujours en minuscules
+  nom            String
+  motDePasseHash String
+  createdAt      DateTime @default(now())
+
+  adhesions  Adhesion[]
+  sessions   Session[]
+  evenements Evenement[]
+}
+
+/// Appartenance d'un utilisateur à une société, avec son rôle dans celle-ci.
+model Adhesion {
+  id            String      @id @default(cuid())
+  societeId     String
+  societe       Societe     @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  utilisateurId String
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  role          String
+  createdAt     DateTime    @default(now())
+
+  @@unique([societeId, utilisateurId])
+  @@index([utilisateurId])
+}
+
+/// Le cookie contient un jeton aléatoire ; seule son empreinte est stockée.
+model Session {
+  jetonHash     String      @id
+  utilisateurId String
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  societeId     String // société active
+  societe       Societe     @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  expireLe      DateTime
+  createdAt     DateTime    @default(now())
+
+  @@index([utilisateurId])
+}
+
+model TentativeConnexion {
+  id    String   @id @default(cuid())
+  email String
+  le    DateTime @default(now())
+
+  @@index([email, le])
+}
+
+model Invitation {
+  id         String    @id @default(cuid())
+  societeId  String
+  societe    Societe   @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  email      String
+  role       String
+  jetonHash  String    @unique
+  expireLe   DateTime
+  accepteeLe DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([societeId])
+}
+
+model Client {
+  id                String   @id @default(cuid())
+  societeId         String
+  societe           Societe  @relation(fields: [societeId], references: [id], onDelete: Restrict)
+  nom               String
+  type              String // Entreprise / Administration / Particulier
+  pays              String   @default("MA") // MA / FR / AUTRE
+  contact           String?
+  email             String?
+  telephone         String?
+  adresse           String?
+  codePostal        String?
+  ville             String?
+  ice               String?
+  identifiantFiscal String?
+  siren             String?
+  tvaIntra          String?
+  delaiPaiement     Int? // sinon celui de la société
+  notes             String?
+  actif             Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  documents Document[]
+
+  @@unique([societeId, id])
+  @@index([societeId, nom])
+}
+
+model Article {
+  id          String   @id @default(cuid())
+  societeId   String
+  societe     Societe  @relation(fields: [societeId], references: [id], onDelete: Restrict)
+  reference   String
+  designation String
+  description String?
+  nature      String // Bien / Service
+  unite       String   @default("unité")
+  prixHt      Decimal  @db.Decimal(14, 2)
+  tauxTva     Decimal  @db.Decimal(4, 2)
+  actif       Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  lignes LigneDocument[]
+
+  @@unique([societeId, id])
+  @@unique([societeId, reference])
+}
+
+/// Devis, commande, facture ou avoir. Le numéro n'est attribué qu'à la validation.
+model Document {
+  id               String    @id @default(cuid())
+  societeId        String
+  societe          Societe   @relation(fields: [societeId], references: [id], onDelete: Restrict)
+  type             String // DEVIS / COMMANDE / FACTURE / AVOIR
+  statut           String
+  numero           String?
+  clientId         String
+  client           Client    @relation(fields: [societeId, clientId], references: [societeId, id], onDelete: Restrict)
+  origineId        String? // devis → commande → facture → avoir
+  origine          Document? @relation("origine", fields: [societeId, origineId], references: [societeId, id], onDelete: Restrict)
+  acompte          Boolean   @default(false)
+  objet            String?
+  referenceClient  String? // bon de commande du client, n° de marché
+  dateEmission     DateTime? @db.Date
+  dateEcheance     DateTime? @db.Date // validité (devis) ou échéance (facture)
+  dateLivraison    DateTime? @db.Date
+  delaiJours       Int       @default(30)
+  motifExoneration String?
+  notes            String?
+  totalHt          Decimal   @default(0) @db.Decimal(14, 2)
+  totalTva         Decimal   @default(0) @db.Decimal(14, 2)
+  totalTtc         Decimal   @default(0) @db.Decimal(14, 2)
+  solde            Decimal   @default(0) @db.Decimal(14, 2) // facture : TTC − règlements − avoirs
+  // Identités figées à la validation : une facture émise ne change pas si le client déménage.
+  vendeur          Json?
+  acheteur         Json?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  derives    Document[]      @relation("origine")
+  lignes     LigneDocument[]
+  reglements Reglement[]
+  relances   Relance[]
+
+  @@unique([societeId, id])
+  @@unique([societeId, type, numero])
+  @@index([societeId, type, statut])
+  @@index([societeId, clientId])
+  @@index([societeId, origineId])
+}
+
+model LigneDocument {
+  id          String   @id @default(cuid())
+  societeId   String
+  documentId  String
+  document    Document @relation(fields: [societeId, documentId], references: [societeId, id], onDelete: Cascade)
+  articleId   String?
+  article     Article? @relation(fields: [societeId, articleId], references: [societeId, id], onDelete: Restrict)
+  ordre       Int
+  designation String
+  nature      String   @default("Service")
+  unite       String   @default("unité")
+  quantite    Decimal  @db.Decimal(14, 3)
+  prixHt      Decimal  @db.Decimal(14, 2)
+  remise      Decimal  @default(0) @db.Decimal(5, 2) // %
+  tauxTva     Decimal  @db.Decimal(4, 2)
+  totalHt     Decimal  @db.Decimal(14, 2)
+
+  @@index([societeId, documentId])
+}
+
+model Reglement {
+  id        String   @id @default(cuid())
+  societeId String
+  societe   Societe  @relation(fields: [societeId], references: [id], onDelete: Restrict)
+  factureId String
+  facture   Document @relation(fields: [societeId, factureId], references: [societeId, id], onDelete: Restrict)
+  date      DateTime @db.Date
+  montant   Decimal  @db.Decimal(14, 2) // négatif : remboursement au client
+  mode      String
+  reference String?
+  createdAt DateTime @default(now())
+
+  @@index([societeId, factureId])
+  @@index([societeId, date])
+}
+
+model Relance {
+  id        String   @id @default(cuid())
+  societeId String
+  societe   Societe  @relation(fields: [societeId], references: [id], onDelete: Restrict)
+  factureId String
+  facture   Document @relation(fields: [societeId, factureId], references: [societeId, id], onDelete: Restrict)
+  niveau    Int
+  date      DateTime @db.Date
+  createdAt DateTime @default(now())
+
+  @@index([societeId, factureId])
+}
+
+/// Numérotation continue par société, type de document et année.
+model Compteur {
+  societeId String
+  societe   Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  type      String
+  annee     Int
+  dernier   Int
+
+  @@id([societeId, type, annee])
+}
+
+/// Journal d'audit : qui a fait quoi, quand.
+model Evenement {
+  id            String       @id @default(cuid())
+  societeId     String
+  societe       Societe      @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  utilisateurId String?
+  utilisateur   Utilisateur? @relation(fields: [utilisateurId], references: [id], onDelete: SetNull)
+  documentId    String?
+  action        String
+  le            DateTime     @default(now())
+
+  @@index([societeId, documentId])
+  @@index([societeId, le])
+}
