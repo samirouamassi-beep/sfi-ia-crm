@@ -5,6 +5,9 @@ fichier Excel `Suivi_Operationnel_SFI_IA.xlsx` : mêmes entités (Comptes, Conta
 Ressources, Missions, Interactions), mêmes formules de calcul (montant pondéré, marge,
 indicateurs "en retard"), accessible aux 4 associés via un mot de passe d'équipe partagé.
 
+Le dépôt contient aussi des applications autonomes : `erp/` (ERP PME) et `invendus/` (application mobile
+de vente d'invendus alimentaires). Chacune a son README.
+
 ## Démarrage local
 
 ```bash
