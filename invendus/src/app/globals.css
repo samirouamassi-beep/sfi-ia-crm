@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-texte);
+  --color-prune: #4a1d3f;
+  --color-prune-fonce: #351229;
+  --color-abricot: #ffc845;
+  --color-brume: #f5f2f6;
+}

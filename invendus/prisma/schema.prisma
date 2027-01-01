@@ -1,0 +1,105 @@
+// Invendus alimentaires : des commerces publient des paniers à prix réduit, des particuliers
+// les réservent et paient au retrait. Montants en centimes entiers, instants en UTC.
+// Les statuts et types sont des String listés dans src/lib/listes.ts.
+
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// Un compte sert aux deux usages : il devient « commerçant » dès qu'il possède un commerce.
+model Utilisateur {
+  id             String   @id @default(cuid())
+  email          String   @unique // toujours en minuscules
+  nom            String
+  telephone      String
+  motDePasseHash String
+  admin          Boolean  @default(false) // attribué par `npm run admin`, jamais depuis le site
+  createdAt      DateTime @default(now())
+
+  sessions     Session[]
+  commerce     Commerce?
+  reservations Reservation[]
+}
+
+model Session {
+  jetonHash     String      @id
+  utilisateurId String
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  expireLe      DateTime
+
+  @@index([utilisateurId])
+}
+
+model TentativeConnexion {
+  id    String   @id @default(cuid())
+  email String
+  le    DateTime @default(now())
+
+  @@index([email, le])
+}
+
+model Commerce {
+  id             String      @id @default(cuid())
+  proprietaireId String      @unique
+  proprietaire   Utilisateur @relation(fields: [proprietaireId], references: [id])
+  nom            String
+  type           String
+  pays           String // FR / MA : devise, fuseau, identifiant. Figé après création.
+  identifiant    String // SIRET (France) ou ICE (Maroc)
+  adresse        String
+  codePostal     String?
+  ville          String
+  telephone      String
+  latitude       Float?
+  longitude      Float?
+  statut         String      @default("EN_ATTENTE")
+  createdAt      DateTime    @default(now())
+
+  paniers Panier[]
+
+  @@index([statut, ville])
+}
+
+model Panier {
+  id           String   @id @default(cuid())
+  commerceId   String
+  commerce     Commerce @relation(fields: [commerceId], references: [id])
+  titre        String
+  description  String?
+  allergenes   String?
+  prixInitial  Int
+  prix         Int
+  quantite     Int
+  restant      Int // entre 0 et quantite, garanti par une contrainte SQL
+  retraitDebut DateTime
+  retraitFin   DateTime
+  statut       String   @default("PUBLIE")
+  createdAt    DateTime @default(now())
+
+  reservations Reservation[]
+
+  @@index([statut, retraitFin])
+  @@index([commerceId, retraitFin])
+}
+
+model Reservation {
+  id        String      @id @default(cuid())
+  code      String      @unique
+  panierId  String
+  panier    Panier      @relation(fields: [panierId], references: [id])
+  clientId  String
+  client    Utilisateur @relation(fields: [clientId], references: [id])
+  quantite  Int
+  total     Int // figé à la réservation
+  statut    String      @default("RESERVEE")
+  createdAt DateTime    @default(now())
+  clotureLe DateTime?
+
+  @@index([clientId, createdAt])
+  @@index([panierId])
+}

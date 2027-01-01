@@ -16,6 +16,7 @@ const eslintConfig = defineConfig([
     "gestion-projet/**",
     "retro-vault/**",
     "erp/**",
+    "invendus/**",
   ]),
 ]);
 
